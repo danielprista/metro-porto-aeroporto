@@ -146,6 +146,14 @@ def prepare_airport_trips(
     return valid_trips
 
 
+def get_previous_arrivals(valid_trips: pd.DataFrame, now: datetime, limit: int = 2) -> pd.DataFrame:
+    return (
+        valid_trips[valid_trips["actual_arrival_time"] <= now]
+        .sort_values("actual_arrival_time")
+        .tail(limit)
+    )
+
+
 def get_next_arrivals(valid_trips: pd.DataFrame, now: datetime, limit: int = 5):
     return (
         valid_trips[valid_trips["actual_arrival_time"] > now]
@@ -208,6 +216,7 @@ def countdown(timer):
 
 #st.title("🚇 Próximas partidas para o Aeroporto")
 gtfs_path = DEFAULT_GTFS_PATH
+previous_results = 2
 number_of_results = 5
 
 try:
@@ -221,6 +230,12 @@ try:
         stop_id=TRINDADE_STOP_ID,
         destination=DESTINO,
         now=now
+    )
+
+    previous_arrivals = get_previous_arrivals(
+        valid_trips=valid_trips,
+        now=now,
+        limit=previous_results
     )
 
     next_arrivals = get_next_arrivals(
@@ -249,7 +264,13 @@ try:
                 f"no Cais **{second['platform']}**."
             )
 
-        display_df = next_arrivals[
+    frames = [df for df in (previous_arrivals, next_arrivals) if not df.empty]
+    other_arrivals = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+    if not other_arrivals.empty:
+        is_previous = other_arrivals["actual_arrival_time"] <= now
+
+        display_df = other_arrivals[
             [
                 "actual_arrival_time",
                 "platform",
@@ -267,8 +288,13 @@ try:
             "trip_headsign": "Destino"
         })
 
-        st.subheader("Próximas partidas")
-        st.dataframe(display_df, use_container_width=True, hide_index=True)
+        styled_df = display_df.style.apply(
+            lambda row: ["color: red"] * len(row) if is_previous.loc[row.name] else [""] * len(row),
+            axis=1
+        )
+
+        st.subheader("Outros Horários")
+        st.dataframe(styled_df, use_container_width=True, hide_index=True)
 
 except FileNotFoundError as error:
     st.error(f"Ficheiro não encontrado: {error}")
